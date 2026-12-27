@@ -43,7 +43,7 @@ fi
 
 section 'Graphics adapters'
 if command -v lspci >/dev/null 2>&1; then
-  gpu_lines=$(lspci -nn 2>/dev/null | grep -Ei 'VGA compatible controller|3D controller|Display controller' || true)
+  gpu_lines=$(lspci -nnk 2>/dev/null | grep -EA3 'VGA compatible controller|3D controller|Display controller' || true)
   if [[ -n "$gpu_lines" ]]; then
     printf '%s\n' "$gpu_lines"
   else
@@ -63,7 +63,18 @@ fi
 
 section 'Optional graphics diagnostics'
 if command -v vulkaninfo >/dev/null 2>&1; then
-  printf 'vulkaninfo is installed; run "vulkaninfo --summary" manually for Vulkan device details.\n'
+  if command -v timeout >/dev/null 2>&1; then
+    vulkan_summary=$(timeout 15s vulkaninfo --summary 2>&1 || true)
+  else
+    vulkan_summary=$(vulkaninfo --summary 2>&1 || true)
+  fi
+  if [[ -n "$vulkan_summary" ]]; then
+    printf '%s\n' "$vulkan_summary" | grep -E '^(GPU[0-9]+:|[[:space:]]*(deviceName|driverName|driverInfo|apiVersion)[[:space:]]*=)' || {
+      printf 'vulkaninfo ran but did not report a recognized device summary.\n'
+    }
+  else
+    printf 'vulkaninfo returned no summary; Vulkan capability was not confirmed.\n'
+  fi
 else
   printf 'vulkaninfo unavailable; Vulkan capability was not tested.\n'
 fi

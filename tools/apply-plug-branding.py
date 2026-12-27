@@ -7,9 +7,9 @@ from pathlib import Path
 
 OS_RELEASE = (
     'export OS_RELEASE="NAME=\\"Plug OS\\"\\n'
-    'PRETTY_NAME=\\"Plug OS (HoloISO Reborn community derivative)\\"\\n'
+    'PRETTY_NAME=\\"Plug OS\\"\\n'
     'VERSION_CODENAME=plug\\nID=plug\\nID_LIKE=arch\\n'
-    'ANSI_COLOR=\\"1;35\\"\\n'
+    'ANSI_COLOR=\\"1;35\\"\\nLOGO=plug\\n'
     'VERSION_ID=\\"${SNAPSHOTVERSION}\\"\\n'
     'VARIANT_ID=\\"$(echo ${OS_CODENAME} | tr \'[:upper:]\' \'[:lower:]\')\\"\\n'
     'BUILD_ID=\\"${RELEASETAG}\\""'

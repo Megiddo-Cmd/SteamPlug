@@ -2,7 +2,7 @@
 
 SteamPlug is the development project for **Plug**, a community derivative built from HoloISO Reborn. It is not Valve's official SteamOS and is not endorsed by Valve.
 
-The target deliverable is a preinstalled, UEFI-bootable raw disk image (`.img` or `.img.zst`). Flashing it makes the USB drive itself the Plug system drive; it is not a live installer and does not install to another disk.
+The target deliverable is `PlugOS-x86_64.iso`, a preinstalled USB-bootable system with persistent OS and user data on the same drive. The current builder produces GPT/UEFI raw disk images (`.img` or `.img.zst`), not a hybrid ISO; the ISO builder remains to be implemented. Do not rename a raw image to `.iso`.
 
 ## Current status
 
@@ -43,9 +43,12 @@ The `/home` grow step refuses to resize unless it can verify that the mounted Pl
 - `tools/build-hardware-test-image.sh` wraps that assembler for manual hardware testing and writes an image/payload checksum manifest with a test checklist. It requires an already-built payload; it does not test compatibility.
 - `tools/apply-plug-branding.py` applies Plug identity to active build presets.
 - `tools/apply-plug-overlay.sh` merges the Plug first-boot pipeline into a postcopy tree and removes obsolete prototype units.
+- `tools/audit-upstream-readiness.sh` checks the pinned upstream commit, patch applicability, and package-signature policy without modifying the checkout or starting a build.
+- `tools/host-audit.sh` reports PCI GPU driver bindings and, when available, Vulkan device/driver details without changing the host.
 - `postcopy-overlay/` contains the first-boot scripts, systemd dependency chain, SDDM drop-in, and failure fallback.
 - `patches/holoiso-reborn/plug-branding.patch` contains the changes to upstream presets. The patch is pinned to the commit in `upstream-base.txt`.
 - `docs/phase-0-feasibility.md` records the current architecture, constraints, and validation status.
+- `docs/steam-feature-port-status-2026-12.md` compares requested SteamOS features with the inspected HoloISO build and records porting decisions and test gaps.
 
 ## Applying the preset patch
 
@@ -63,11 +66,19 @@ Apply the overlay to the matching local postcopy tree before building the system
 ./tools/apply-plug-overlay.sh --postcopy ../holoiso-reborn-buildroot/postcopy_beta
 ```
 
+Before any privileged upstream build, run the read-only readiness audit:
+
+```bash
+./tools/audit-upstream-readiness.sh --buildroot ../holoiso-reborn-buildroot
+```
+
+The current upstream package configuration disables signature checking for multiple repositories, so the audit is expected to block. Do not bypass it or build as root until the repository signing keys and verification policy have been validated. The SteamOS/HoloISO feature comparison and implementation status are tracked in [`docs/steam-feature-port-status-2026-12.md`](docs/steam-feature-port-status-2026-12.md).
+
 The upstream build script requires root and deletes image files in its selected work directory. Use a disposable build directory only after the package-signature configuration has been fixed and reviewed.
 
 ## Building a hardware-test image
 
-After producing a HoloISO Reborn Btrfs send-stream payload from a reviewed, disposable upstream build, create the Plug disk image with:
+After producing a HoloISO Reborn Btrfs send-stream payload from a reviewed, disposable upstream build, create the interim raw Plug disk image with:
 
 ```bash
 sudo ./tools/build-hardware-test-image.sh \
@@ -78,6 +89,8 @@ sudo ./tools/build-hardware-test-image.sh \
 ```
 
 The script delegates image assembly to `build-preinstalled-usb-image.sh`, which refuses to overwrite existing outputs and never writes to a block device. It then writes `plug-hardware-test.img.zst.hardware-test.txt` beside the image, including image and payload SHA-256 hashes and a manual test checklist. Verify the checksum and carefully identify a disposable USB/system drive before flashing. This build step does not imply that the image was booted or that its hardware passed; record actual results separately. The upstream build remains blocked until its package signature verification is configured securely.
+
+This is not the requested `PlugOS-x86_64.iso`; the persistent hybrid-ISO image format and builder are still unfinished.
 
 ## Licensing and product identity
 

@@ -8,6 +8,7 @@ scripts=(
   "$ROOT/tools/apply-plug-overlay.sh"
   "$ROOT/tools/build-preinstalled-usb-image.sh"
   "$ROOT/tools/build-hardware-test-image.sh"
+  "$ROOT/tools/audit-upstream-readiness.sh"
   "$ROOT/tools/host-audit.sh"
   "$ROOT/tests/systemd-verify.sh"
   "$ROOT/postcopy-overlay/usr/local/bin/plug-grow-home"
@@ -28,10 +29,22 @@ import pathlib
 import sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 compile(source, sys.argv[1], "exec")
+namespace = {"__name__": "branding_helper"}
+exec(compile(source, sys.argv[1], "exec"), namespace)
+release = namespace["OS_RELEASE"]
+assert 'PRETTY_NAME=\\"Plug OS\\"' in release
+assert "LOGO=plug" in release
+assert "HoloISO" not in release
 PY
+grep -Fq 'LOGO=plug' "$ROOT/patches/holoiso-reborn/plug-branding.patch"
+if grep -Fq 'HoloISO Reborn community derivative' "$ROOT/patches/holoiso-reborn/plug-branding.patch"; then
+  echo "User-facing HoloISO name found in the Plug branding patch." >&2
+  exit 1
+fi
 
 "$ROOT/tools/build-preinstalled-usb-image.sh" --help >/dev/null
 "$ROOT/tools/build-hardware-test-image.sh" --help >/dev/null
+"$ROOT/tools/audit-upstream-readiness.sh" --help >/dev/null
 set +e
 "$ROOT/tools/build-preinstalled-usb-image.sh" >/dev/null 2>&1
 status=$?
@@ -48,6 +61,15 @@ if [[ "$status" -ne 2 ]]; then
   echo "Expected hardware-test builder missing-argument status 2, got $status" >&2
   exit 1
 fi
+set +e
+"$ROOT/tools/audit-upstream-readiness.sh" >/dev/null 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 2 ]]; then
+  echo "Expected upstream readiness audit missing-argument status 2, got $status" >&2
+  exit 1
+fi
+"$ROOT/tools/host-audit.sh" >/dev/null
 
 # Assert each link in the required startup order, not just that units exist.
 grep -Fq 'Before=plug-user-init.service' "$OVERLAY/etc/systemd/system/plug-grow-home.service"
