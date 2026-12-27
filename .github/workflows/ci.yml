@@ -31,6 +31,7 @@ jobs:
             tools/apply-plug-overlay.sh \
             tools/build-preinstalled-usb-image.sh \
             tools/build-hardware-test-image.sh \
+            tools/build-plug-image.sh \
             tools/audit-upstream-readiness.sh \
             tools/host-audit.sh \
             tests/ci-smoke.sh \
@@ -52,3 +53,12 @@ jobs:
           git -C "$RUNNER_TEMP/holoiso-buildroot" fetch --depth=1 origin "$upstream_sha"
           git -C "$RUNNER_TEMP/holoiso-buildroot" checkout --detach FETCH_HEAD
           git -C "$RUNNER_TEMP/holoiso-buildroot" apply --check "$GITHUB_WORKSPACE/patches/holoiso-reborn/plug-branding.patch"
+
+      - name: Verify pinned postcopy revision
+        run: |
+          postcopy_sha="$(tr -d '\n' < patches/holoiso-reborn/postcopy-base.txt)"
+          test "${#postcopy_sha}" -eq 40
+          git clone --no-checkout https://github.com/HoloISO-Reborn/postcopy.git "$RUNNER_TEMP/holoiso-postcopy"
+          git -C "$RUNNER_TEMP/holoiso-postcopy" fetch --depth=1 origin "$postcopy_sha"
+          git -C "$RUNNER_TEMP/holoiso-postcopy" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/holoiso-postcopy" rev-parse HEAD)" = "$postcopy_sha"

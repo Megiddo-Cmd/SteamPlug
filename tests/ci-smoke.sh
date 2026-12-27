@@ -8,6 +8,7 @@ scripts=(
   "$ROOT/tools/apply-plug-overlay.sh"
   "$ROOT/tools/build-preinstalled-usb-image.sh"
   "$ROOT/tools/build-hardware-test-image.sh"
+  "$ROOT/tools/build-plug-image.sh"
   "$ROOT/tools/audit-upstream-readiness.sh"
   "$ROOT/tools/host-audit.sh"
   "$ROOT/tests/systemd-verify.sh"
@@ -44,6 +45,7 @@ fi
 
 "$ROOT/tools/build-preinstalled-usb-image.sh" --help >/dev/null
 "$ROOT/tools/build-hardware-test-image.sh" --help >/dev/null
+"$ROOT/tools/build-plug-image.sh" --help >/dev/null
 "$ROOT/tools/audit-upstream-readiness.sh" --help >/dev/null
 set +e
 "$ROOT/tools/build-preinstalled-usb-image.sh" >/dev/null 2>&1
@@ -61,6 +63,16 @@ if [[ "$status" -ne 2 ]]; then
   echo "Expected hardware-test builder missing-argument status 2, got $status" >&2
   exit 1
 fi
+set +e
+"$ROOT/tools/build-plug-image.sh" >/dev/null 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 2 ]]; then
+  echo "Expected Plug image builder missing-argument status 2, got $status" >&2
+  exit 1
+fi
+grep -Fq -- '--allow-unsigned' "$ROOT/tools/build-plug-image.sh"
+grep -Fq -- 'Package signature verification waiver:' "$ROOT/tools/build-plug-image.sh"
 set +e
 "$ROOT/tools/audit-upstream-readiness.sh" >/dev/null 2>&1
 status=$?

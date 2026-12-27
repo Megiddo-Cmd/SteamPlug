@@ -8,7 +8,7 @@ The target deliverable is `PlugOS-x86_64.iso`, a preinstalled USB-bootable syste
 
 This repository contains early image tooling, a first-boot pipeline, a HoloISO Reborn branding patch, and static CI checks. No Plug disk image has been built. USB boot, cross-PC portability, game installation, and hardware compatibility have not been tested.
 
-The CI workflow checks source syntax, service integration, and the pinned upstream patch. It does not run the privileged HoloISO rootfs build or produce a release image. The upstream package configuration currently contains repositories with signature verification disabled, so a real build is blocked pending a trusted package-signing configuration.
+The CI workflow checks source syntax, service integration, and the pinned upstream patch. It does not run the privileged HoloISO rootfs build or produce a release image. The upstream package configuration currently contains repositories with signature verification disabled; the build remains blocked unless an operator explicitly accepts that supply-chain risk with `--allow-unsigned`.
 
 ## First-boot pipeline
 
@@ -41,9 +41,11 @@ The `/home` grow step refuses to resize unless it can verify that the mounted Pl
 
 - `tools/build-preinstalled-usb-image.sh` assembles a regular image file from a HoloISO Reborn Btrfs send stream. It refuses to write directly to block devices.
 - `tools/build-hardware-test-image.sh` wraps that assembler for manual hardware testing and writes an image/payload checksum manifest with a test checklist. It requires an already-built payload; it does not test compatibility.
+- `tools/build-plug-image.sh` checks out pinned buildroot and postcopy sources, applies the Plug patch/overlay, runs the readiness audit, builds a compressed Btrfs payload, and invokes the hardware-test image assembler. The privileged build is opt-in and requires a dedicated disposable work directory.
 - `tools/apply-plug-branding.py` applies Plug identity to active build presets.
 - `tools/apply-plug-overlay.sh` merges the Plug first-boot pipeline into a postcopy tree and removes obsolete prototype units.
 - `tools/audit-upstream-readiness.sh` checks the pinned upstream commit, patch applicability, and package-signature policy without modifying the checkout or starting a build.
+- `patches/holoiso-reborn/postcopy-base.txt` pins the corresponding upstream postcopy revision.
 - `tools/host-audit.sh` reports PCI GPU driver bindings and, when available, Vulkan device/driver details without changing the host.
 - `postcopy-overlay/` contains the first-boot scripts, systemd dependency chain, SDDM drop-in, and failure fallback.
 - `patches/holoiso-reborn/plug-branding.patch` contains the changes to upstream presets. The patch is pinned to the commit in `upstream-base.txt`.
@@ -72,9 +74,24 @@ Before any privileged upstream build, run the read-only readiness audit:
 ./tools/audit-upstream-readiness.sh --buildroot ../holoiso-reborn-buildroot
 ```
 
-The current upstream package configuration disables signature checking for multiple repositories, so the audit is expected to block. Do not bypass it or build as root until the repository signing keys and verification policy have been validated. The SteamOS/HoloISO feature comparison and implementation status are tracked in [`docs/steam-feature-port-status-2026-12.md`](docs/steam-feature-port-status-2026-12.md).
+The current upstream package configuration disables signature checking for multiple repositories, so the audit blocks by default. `--allow-unsigned` is an explicit, logged waiver; it does not establish package authenticity or make the resulting image trustworthy. Unsigned packages can be substituted or malicious and may execute as root during the build. Use it only in a disposable environment and preserve the generated provenance manifest. The SteamOS/HoloISO feature comparison and implementation status are tracked in [`docs/steam-feature-port-status-2026-12.md`](docs/steam-feature-port-status-2026-12.md).
 
-The upstream build script requires root and deletes image files in its selected work directory. Use a disposable build directory only after the package-signature configuration has been fixed and reviewed.
+The upstream build script requires root, creates a 10 GiB working filesystem, and deletes its selected buildwork directory during cleanup. The Plug wrapper gives it a private temporary workspace under the dedicated `--workdir` parent and removes only that temporary directory on completion. Do not reuse valuable directories as build workspaces.
+
+## Building a Plug hardware-test image
+
+On a disposable Arch Linux build host with root access, network access, loop devices, and the tools required by the assembler, run:
+
+```bash
+sudo ./tools/build-plug-image.sh \
+  --workdir /mnt/scratch/plug-builds \
+  --output /mnt/artifacts/plug-hardware-test.img \\
+  --size 32G --allow-unsigned
+```
+
+Omitting `--allow-unsigned` intentionally leaves the build blocked by the readiness audit. The script pins both upstream repositories, applies the versioned Plug changes, builds the upstream Btrfs stream, assembles a raw GPT/UEFI image, writes SHA-256 checksums and an adjacent `.hardware-test.txt` provenance/checklist, and removes its temporary workspace. The unsigned warning is repeated in the manifest when the waiver is used. `--keep-work` retains temporary files for debugging.
+
+This produces a raw `.img` (or `.img.zst` when using the lower-level hardware-test wrapper with `--compress`), not `PlugOS-x86_64.iso`. A hybrid ISO builder, actual QEMU/physical boot testing, installation testing, and hardware compatibility validation remain unfinished; this script does not claim those tests passed.
 
 ## Building a hardware-test image
 
@@ -88,7 +105,7 @@ sudo ./tools/build-hardware-test-image.sh \
   --size 32G --compress
 ```
 
-The script delegates image assembly to `build-preinstalled-usb-image.sh`, which refuses to overwrite existing outputs and never writes to a block device. It then writes `plug-hardware-test.img.zst.hardware-test.txt` beside the image, including image and payload SHA-256 hashes and a manual test checklist. Verify the checksum and carefully identify a disposable USB/system drive before flashing. This build step does not imply that the image was booted or that its hardware passed; record actual results separately. The upstream build remains blocked until its package signature verification is configured securely.
+The script delegates image assembly to `build-preinstalled-usb-image.sh`, which refuses to overwrite existing outputs and never writes to a block device. It then writes `plug-hardware-test.img.zst.hardware-test.txt` beside the image, including image and payload SHA-256 hashes and a manual test checklist. Verify the checksum and carefully identify a disposable USB/system drive before flashing. This build step does not imply that the image was booted or that its hardware passed; record actual results separately. The top-level wrapper only proceeds through the explicitly documented signature-verification waiver.
 
 This is not the requested `PlugOS-x86_64.iso`; the persistent hybrid-ISO image format and builder are still unfinished.
 
