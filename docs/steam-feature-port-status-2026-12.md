@@ -8,6 +8,8 @@ HoloISO Reborn은 `build.sh`, `presets/*.sh`, `pacman-*-*.conf`, `postcopy_*`를
 
 beta와 release pacman 구성에는 활성 `SigLevel = Never` 항목이 있다. 이 설정은 SteamOS 저장소를 포함한 원격 저장소 패키지의 서명 확인을 끈다. Plug는 이 상태에서 root 빌드를 시작하지 않도록 읽기 전용 `tools/audit-upstream-readiness.sh` 검사를 추가했다. 저장소 공개 키의 출처와 패키지 서명 정책이 검증되기 전에는 빌드가 차단된다.
 
+`HoloISO-Reborn` GitHub 계정의 `buildroot`, `postcopy`, `installer-image-beta`, `HoloISO_builder`, `holoiso-installer` 저장소를 확인했다. 특히 `installer-image-beta`는 `mkarchiso` 기반 UEFI 설치 미디어이며, 오프라인 설치용 `<IMAGEFILE>.img.zst`를 airootfs의 `/etc/holoinstall`에 넣는 구조다. `HoloISO_builder`는 OS payload 빌드와 installer-image 빌드를 별도 단계로 조정한다. 이 upstream ISO는 USB 자체에서 설치된 OS로 바로 부팅해 `/home`을 영구 보존하는 목표와 다르므로, Plug는 기존 시스템 디스크의 ESP/root/var/home 파일시스템을 ISO9660 볼륨 뒤에 추가 GPT 파티션으로 보존하는 별도 조립기를 사용한다.[13] [14]
+
 ## 기능별 포팅 판단
 
 | 기능 | 현재 HoloISO/Plug 코드 근거 | 구현 상태와 결정 |
@@ -31,7 +33,7 @@ beta와 release pacman 구성에는 활성 `SigLevel = Never` 항목이 있다. 
 | NVIDIA | HoloISO는 별도 NVIDIA preset과 proprietary 패키지를 둔다. Gamescope 요구사항은 NVIDIA 드라이버와 DRM KMS 설정에 따라 달라진다.[4] | NVIDIA를 기본 이미지에 강제하지 않는다. 전용 빌드 flavor에서 지원 카드 범위를 제한하고 KMS, Vulkan, suspend/resume을 확인한다. |
 | Optimus/하이브리드 GPU | 두 개 이상 GPU가 있는 PC에서 PRIME offload와 출력 연결이 플랫폼별로 달라진다. | 자동 GPU 선택이나 전역 환경변수는 추가하지 않는다. 내장/외장 GPU와 각 물리 출력에 대해 개별 시험한다. |
 | Plug 브랜딩 | 기존 patch는 preset의 이름·hostname을 바꾸지만 기존 OS 설명에 HoloISO가 노출됐다. | `PRETTY_NAME=Plug OS`, `ID=plug`, `LOGO=plug`로 사용자-facing OS 식별을 수정했다. 커널·패키지·문서의 출처 표기는 별도 문서에 남긴다. Plymouth는 아직 generic `spinner`이며, Installer/Recovery UI는 저장소에 없어 Plug 브랜딩이 미완성이다. |
-| Pre-installed USB 시스템 | Plug 조립기는 GPT/UEFI raw disk image를 생성하고 `/home`을 첫 부팅에 확장하도록 설계됐다. | 요청 산출물은 영구 데이터가 유지되는 `PlugOS-x86_64.iso`다. 현재 코드는 raw `.img`만 만든다. ISO9660/UEFI 부팅 구성과 쓰기 가능한 OS·사용자 데이터 파티션을 함께 담는 hybrid-image 빌더가 필요하다. `.img` 파일의 확장자만 `.iso`로 바꾸지 않는다. |
+| Pre-installed USB 시스템 | Plug는 GPT/UEFI raw disk image를 만들고, `tools/build-plug-iso.sh`는 ISO9660/El Torito 볼륨과 xorriso GPT p1 예약 간격 뒤에 p2 EFI, p3 Btrfs root, p4 ext4 `/var`, p5 ext4 `/home`을 추가한다. 빈 p6 `Gap1`을 제거하며, `/home` 확장 전에 USB 끝으로 backup GPT를 옮긴다. | `PlugOS-x86_64.iso` 생성 경로와 구조 검증을 구현했다. GPT 두 사본의 CRC, ISO9660 descriptor, El Torito record, p1–p5 순서를 확인한다. BIOS/실제 USB 부팅, OS 이미지 빌드 및 first-boot 용량 확장 검증은 미실시. |
 
 ## 현재 코드 변경
 
@@ -47,7 +49,7 @@ Branding helper와 upstream patch는 OS의 사용자-facing 이름을 `Plug OS`�
 4. GPU support matrix를 kernel/Mesa/firmware/Gamescope 조합으로 고정한다. AMD, Intel, NVIDIA, Optimus는 각각 별도 flavor 또는 별도 검증 결과를 갖게 한다.
 5. QEMU UEFI 부팅, first boot, GRUB 재부팅, USB 전체 용량 확장, 업데이트 롤백, 그래픽 세션을 통과시킨 뒤 실기에서 Wi-Fi, audio, suspend/resume, HDR/VRR, 고주사율, controller, 재부팅 후 `/home` 유지를 기록한다.
 
-현재 CI의 smoke/systemd 검사는 이미지 생성이나 QEMU·실기 부팅 검사가 아니다. 실제 산출물을 만들고 해당 시험을 완료한 뒤에만 기능을 지원한다고 표시한다.
+CI smoke/ShellCheck와 `git diff --check`가 통과했다. 추가로 임시 FAT32/Btrfs/ext4 파일시스템과 더미 EFI 파일을 이용해 `build-plug-iso.sh` end-to-end synthetic integration을 실행했다. ISO9660 PVD, UEFI El Torito 레코드, p1–p5 순서, primary/backup GPT CRC 및 SHA-256을 검증했다. 더미 EFI 파일은 실제 실행 가능한 부트로더가 아니므로 이 결과는 구조 검증일 뿐이다. 전체 Plug rootfs/OS 빌드, 실제 USB/QEMU 부팅, first-boot 대용량 확장 검증은 수행하지 않았다. 실제 산출물과 해당 시험을 완료한 뒤에만 부팅 가능성과 hardware 지원을 완료로 표시한다.
 
 ## References
 
@@ -63,3 +65,6 @@ Branding helper와 upstream patch는 OS의 사용자-facing 이름을 `Plug OS`�
 [10]: https://docs.mesa3d.org/drivers/radv.html "Mesa RADV driver documentation"
 [11]: https://docs.mesa3d.org/drivers/anv.html "Mesa ANV driver documentation"
 [12]: https://www.steamdeck.com/en/news "Valve Steam Deck News and Updates"
+[13]: https://github.com/HoloISO-Reborn/installer-image-beta "HoloISO Reborn UEFI installer-image profile and mkarchiso build"
+[14]: https://github.com/HoloISO-Reborn/HoloISO_builder "HoloISO Reborn build orchestration for payload and installer images"
+[15]: https://manpages.debian.org/bookworm/xorriso/xorrisofs.1.en.html "xorrisofs manual: appended partitions, GPT and El Torito options; local layout findings are recorded in docs/hybrid-iso-source-notes.md"

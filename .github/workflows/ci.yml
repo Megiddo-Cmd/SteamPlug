@@ -32,6 +32,7 @@ jobs:
             tools/build-preinstalled-usb-image.sh \
             tools/build-hardware-test-image.sh \
             tools/build-plug-image.sh \
+            tools/build-plug-iso.sh \
             tools/audit-upstream-readiness.sh \
             tools/host-audit.sh \
             tests/ci-smoke.sh \

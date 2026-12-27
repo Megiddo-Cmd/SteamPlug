@@ -9,6 +9,7 @@ scripts=(
   "$ROOT/tools/build-preinstalled-usb-image.sh"
   "$ROOT/tools/build-hardware-test-image.sh"
   "$ROOT/tools/build-plug-image.sh"
+  "$ROOT/tools/build-plug-iso.sh"
   "$ROOT/tools/audit-upstream-readiness.sh"
   "$ROOT/tools/host-audit.sh"
   "$ROOT/tests/systemd-verify.sh"
@@ -36,6 +37,17 @@ release = namespace["OS_RELEASE"]
 assert 'PRETTY_NAME=\\"Plug OS\\"' in release
 assert "LOGO=plug" in release
 assert "HoloISO" not in release
+import tempfile
+from pathlib import Path
+with tempfile.TemporaryDirectory() as tmp:
+    preset = Path(tmp) / "beta.sh"
+    preset.write_text('export DISTRO_NAME="HoloISO"\nexport OS_RELEASE="old"\n'
+                      'export FLAVOR_PLYMOUTH_THEME="steamos"\n'
+                      'export UI_BOOTSTRAP="base parted"\nexport HOLOISO_RELEASE="x"\n',
+                      encoding="utf-8")
+    assert namespace["patch_file"](preset)
+    assert "gptfdisk" in preset.read_text(encoding="utf-8")
+    assert not namespace["patch_file"](preset)
 PY
 grep -Fq 'LOGO=plug' "$ROOT/patches/holoiso-reborn/plug-branding.patch"
 if grep -Fq 'HoloISO Reborn community derivative' "$ROOT/patches/holoiso-reborn/plug-branding.patch"; then
@@ -46,6 +58,7 @@ fi
 "$ROOT/tools/build-preinstalled-usb-image.sh" --help >/dev/null
 "$ROOT/tools/build-hardware-test-image.sh" --help >/dev/null
 "$ROOT/tools/build-plug-image.sh" --help >/dev/null
+"$ROOT/tools/build-plug-iso.sh" --help >/dev/null
 "$ROOT/tools/audit-upstream-readiness.sh" --help >/dev/null
 set +e
 "$ROOT/tools/build-preinstalled-usb-image.sh" >/dev/null 2>&1
@@ -71,8 +84,22 @@ if [[ "$status" -ne 2 ]]; then
   echo "Expected Plug image builder missing-argument status 2, got $status" >&2
   exit 1
 fi
+set +e
+"$ROOT/tools/build-plug-iso.sh" >/dev/null 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 2 ]]; then
+  echo "Expected hybrid ISO builder missing-argument status 2, got $status" >&2
+  exit 1
+fi
 grep -Fq -- '--allow-unsigned' "$ROOT/tools/build-plug-image.sh"
 grep -Fq -- 'Package signature verification waiver:' "$ROOT/tools/build-plug-image.sh"
+grep -Fq -- 'apply-plug-branding.py' "$ROOT/tools/build-plug-image.sh"
+grep -Fq -- '-appended_part_as_gpt' "$ROOT/tools/build-plug-iso.sh"
+grep -Fq -- '-append_partition 4 0x83' "$ROOT/tools/build-plug-iso.sh"
+grep -Fq -- 'parted --script "$OUTPUT" rm 6' "$ROOT/tools/build-plug-iso.sh"
+grep -Fq -- 'sgdisk --move-second-header' "$OVERLAY/usr/local/bin/plug-grow-home"
+grep -Fq -- 'partition_number" != "5"' "$OVERLAY/usr/local/bin/plug-grow-home"
 set +e
 "$ROOT/tools/audit-upstream-readiness.sh" >/dev/null 2>&1
 status=$?

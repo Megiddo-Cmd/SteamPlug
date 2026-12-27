@@ -32,25 +32,42 @@ partition_number=$(lsblk -dnro PARTN "$home_partition" | tr -d '[:space:]')
 home_parent=$(lsblk -dnro PKNAME "$home_partition" | tr -d '[:space:]')
 root_parent=$(lsblk -dnro PKNAME "$root_partition" | tr -d '[:space:]')
 home_fstype=$(lsblk -dnro FSTYPE "$home_partition" | tr -d '[:space:]')
-if [[ "$partition_number" != "4" || -z "$home_parent" || "$home_parent" != "$root_parent" || "$home_fstype" != "ext4" ]]; then
-    echo "Plug: /home must be ext4 partition 4 on the same disk as this Plug root; refusing to resize." >&2
+if [[ ("$partition_number" != "4" && "$partition_number" != "5") || -z "$home_parent" || "$home_parent" != "$root_parent" || "$home_fstype" != "ext4" ]]; then
+    echo "Plug: /home must be ext4 partition 4 (raw image) or 5 (hybrid ISO) on the same disk as this Plug root; refusing to resize." >&2
     exit 1
 fi
 parent_disk="/dev/${home_parent}"
 [[ -b "$parent_disk" ]] || { echo "Plug: parent disk is not a block device." >&2; exit 1; }
 
-# The raw image places partition 4 last, starting at 20,993 MiB. Extend only
-# that partition on the current Plug disk, then grow its mounted ext4 filesystem.
-parted --script "$parent_disk" resizepart 4 100%
+# Require /home to be the final existing partition so no later data can be
+# overwritten. Raw images use p4; the xorriso hybrid layout uses p5.
+mapfile -t partition_numbers < <(lsblk -lnro PARTN "$parent_disk" | sed '/^[[:space:]]*$/d')
+if ((${#partition_numbers[@]} == 0)) || [[ "${partition_numbers[-1]}" != "$partition_number" ]]; then
+    echo "Plug: /home is not the last partition on the Plug disk; refusing to resize." >&2
+    exit 1
+fi
+
+# A flashed ISO has its backup GPT at the ISO file's former end. Move that GPT
+# header to the actual USB end before extending /home into the new capacity.
+sgdisk --move-second-header "$parent_disk" >/dev/null
+parted --script "$parent_disk" resizepart "$partition_number" 100%
 partprobe "$parent_disk" || true
 if command -v partx >/dev/null 2>&1; then
-    partx --update --nr 4 "$parent_disk" || true
+    partx --update --nr "$partition_number" "$parent_disk" || true
 fi
 udevadm settle
 
 disk_bytes=$(lsblk -b -dnro SIZE "$parent_disk" | tr -d '[:space:]')
 home_bytes=$(lsblk -b -dnro SIZE "$home_partition" | tr -d '[:space:]')
-expected_min=$((disk_bytes - 20993 * 1024 * 1024 - 2 * 1024 * 1024))
+home_start_sectors=$(lsblk -dnro START "$home_partition" | tr -d '[:space:]')
+if [[ ! "$home_start_sectors" =~ ^[0-9]+$ ]]; then
+    echo "Plug: unable to determine the /home partition start; refusing to resize." >&2
+    exit 1
+fi
+# The hybrid ISO stores the ISO9660 volume before the appended GPT partitions,
+# so /home no longer has one fixed byte offset across both image formats.
+home_start_bytes=$((home_start_sectors * 512))
+expected_min=$((disk_bytes - home_start_bytes - 2 * 1024 * 1024))
 if (( expected_min <= 0 || home_bytes < expected_min )); then
     echo "Plug: kernel has not recognized the expanded /home partition; retrying next boot." >&2
     exit 1

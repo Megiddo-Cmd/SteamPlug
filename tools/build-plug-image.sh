@@ -122,6 +122,7 @@ if ! git -C "$BUILDROOT" apply --check "$ROOT/patches/holoiso-reborn/plug-brandi
   exit 1
 fi
 git -C "$BUILDROOT" apply "$ROOT/patches/holoiso-reborn/plug-branding.patch"
+python3 "$ROOT/tools/apply-plug-branding.py" "$BUILDROOT"
 "$OVERLAY_TOOL" --postcopy "$POSTCOPY"
 
 AUDIT_ARGS=(--buildroot "$BUILDROOT")

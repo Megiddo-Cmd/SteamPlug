@@ -49,6 +49,15 @@ def patch_file(path: Path) -> bool:
             else:
                 output.append(line)
             found_splash = True
+        elif line.startswith('export UI_BOOTSTRAP='):
+            if not line.startswith('export UI_BOOTSTRAP="') or not line.endswith('"'):
+                raise SystemExit(f"{path}: malformed UI_BOOTSTRAP package list")
+            packages = line[len('export UI_BOOTSTRAP="'):-1].split()
+            if 'gptfdisk' not in packages:
+                output.append(line[:-1] + ' gptfdisk"')
+                changed = True
+            else:
+                output.append(line)
         elif line.startswith('export IMAGE_HOSTNAME='):
             replacement = 'export IMAGE_HOSTNAME="plug"'
             if line != replacement:
