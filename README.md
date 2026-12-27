@@ -40,6 +40,7 @@ The `/home` grow step refuses to resize unless it can verify that the mounted Pl
 ## Repository contents
 
 - `tools/build-preinstalled-usb-image.sh` assembles a regular image file from a HoloISO Reborn Btrfs send stream. It refuses to write directly to block devices.
+- `tools/build-hardware-test-image.sh` wraps that assembler for manual hardware testing and writes an image/payload checksum manifest with a test checklist. It requires an already-built payload; it does not test compatibility.
 - `tools/apply-plug-branding.py` applies Plug identity to active build presets.
 - `tools/apply-plug-overlay.sh` merges the Plug first-boot pipeline into a postcopy tree and removes obsolete prototype units.
 - `postcopy-overlay/` contains the first-boot scripts, systemd dependency chain, SDDM drop-in, and failure fallback.
@@ -63,6 +64,20 @@ Apply the overlay to the matching local postcopy tree before building the system
 ```
 
 The upstream build script requires root and deletes image files in its selected work directory. Use a disposable build directory only after the package-signature configuration has been fixed and reviewed.
+
+## Building a hardware-test image
+
+After producing a HoloISO Reborn Btrfs send-stream payload from a reviewed, disposable upstream build, create the Plug disk image with:
+
+```bash
+sudo ./tools/build-hardware-test-image.sh \
+  --payload /path/to/system-payload.zst \
+  --snapshot IMAGEFILE \
+  --output /path/to/plug-hardware-test.img \
+  --size 32G --compress
+```
+
+The script delegates image assembly to `build-preinstalled-usb-image.sh`, which refuses to overwrite existing outputs and never writes to a block device. It then writes `plug-hardware-test.img.zst.hardware-test.txt` beside the image, including image and payload SHA-256 hashes and a manual test checklist. Verify the checksum and carefully identify a disposable USB/system drive before flashing. This build step does not imply that the image was booted or that its hardware passed; record actual results separately. The upstream build remains blocked until its package signature verification is configured securely.
 
 ## Licensing and product identity
 

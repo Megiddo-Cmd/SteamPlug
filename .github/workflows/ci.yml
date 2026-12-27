@@ -30,6 +30,7 @@ jobs:
           shellcheck -S error \
             tools/apply-plug-overlay.sh \
             tools/build-preinstalled-usb-image.sh \
+            tools/build-hardware-test-image.sh \
             tools/host-audit.sh \
             tests/ci-smoke.sh \
             tests/systemd-verify.sh \

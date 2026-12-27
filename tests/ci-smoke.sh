@@ -7,6 +7,7 @@ OVERLAY="$ROOT/postcopy-overlay"
 scripts=(
   "$ROOT/tools/apply-plug-overlay.sh"
   "$ROOT/tools/build-preinstalled-usb-image.sh"
+  "$ROOT/tools/build-hardware-test-image.sh"
   "$ROOT/tools/host-audit.sh"
   "$ROOT/tests/systemd-verify.sh"
   "$ROOT/postcopy-overlay/usr/local/bin/plug-grow-home"
@@ -30,12 +31,21 @@ compile(source, sys.argv[1], "exec")
 PY
 
 "$ROOT/tools/build-preinstalled-usb-image.sh" --help >/dev/null
+"$ROOT/tools/build-hardware-test-image.sh" --help >/dev/null
 set +e
 "$ROOT/tools/build-preinstalled-usb-image.sh" >/dev/null 2>&1
 status=$?
 set -e
 if [[ "$status" -ne 2 ]]; then
   echo "Expected missing-argument status 2, got $status" >&2
+  exit 1
+fi
+set +e
+"$ROOT/tools/build-hardware-test-image.sh" >/dev/null 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 2 ]]; then
+  echo "Expected hardware-test builder missing-argument status 2, got $status" >&2
   exit 1
 fi
 
