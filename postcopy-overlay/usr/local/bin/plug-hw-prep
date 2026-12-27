@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Conservative graphics-session preflight; this does not change firmware or GPU settings.
+set -euo pipefail
+
+MARKER=/var/lib/plug/hw-prep-done
+[[ -e "$MARKER" ]] && exit 0
+[[ $EUID -eq 0 ]] || { echo "Plug: hw-prep must run as root." >&2; exit 1; }
+
+user_marker=/var/lib/plug/user-init-done
+[[ -r "$user_marker" ]] || { echo "Plug: local user initialization is incomplete." >&2; exit 1; }
+username=$(sed -n 's/^username=//p' "$user_marker")
+[[ "$username" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "Plug: invalid local username marker." >&2; exit 1; }
+getent passwd "$username" >/dev/null || { echo "Plug: local user is missing." >&2; exit 1; }
+
+command -v udevadm >/dev/null 2>&1 || { echo "Plug: udevadm is unavailable." >&2; exit 1; }
+udevadm settle --timeout=45
+[[ -x /usr/bin/gamescope-session ]] || { echo "Plug: /usr/bin/gamescope-session is missing." >&2; exit 1; }
+session_file=/usr/share/wayland-sessions/gamescope-wayland.desktop
+[[ -r "$session_file" ]] || { echo "Plug: upstream SDDM Gamescope session file is missing: $session_file" >&2; exit 1; }
+command -v steam >/dev/null 2>&1 || { echo "Plug: Steam launcher is unavailable." >&2; exit 1; }
+shopt -s nullglob
+dri_devices=(/dev/dri/card*)
+if ((${#dri_devices[@]} == 0)); then
+    echo "Plug: no DRM graphics card is available under /dev/dri." >&2
+    exit 1
+fi
+
+install -d -m 0755 "$(dirname "$MARKER")"
+printf 'graphics-preflight=passed\n' > "$MARKER"
+chmod 0644 "$MARKER"
+echo "Plug: graphics and SDDM Gamescope prerequisites are present."

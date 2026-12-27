@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Preflight/arming only. SDDM launches the upstream gamescope-wayland.desktop session.
+set -euo pipefail
+username=${1:-}
+[[ "$username" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "Plug: invalid gamescope service user." >&2; exit 1; }
+getent passwd "$username" >/dev/null || { echo "Plug: gamescope service user does not exist." >&2; exit 1; }
+[[ -e /var/lib/plug/oobe-guard-done ]] || { echo "Plug: OOBE guard has not completed." >&2; exit 1; }
+[[ -x /usr/bin/gamescope-session ]] || { echo "Plug: upstream gamescope-session is unavailable." >&2; exit 1; }
+[[ -r /usr/share/wayland-sessions/gamescope-wayland.desktop ]] || { echo "Plug: SDDM Gamescope session is unavailable." >&2; exit 1; }
+[[ -e /var/lib/plug/hw-prep-done ]] || { echo "Plug: hardware preparation has not completed." >&2; exit 1; }
+install -d -m 0755 /var/lib/plug
+printf 'armed-user=%s\n' "$username" > /var/lib/plug/gamescope-session-done
+chmod 0644 /var/lib/plug/gamescope-session-done
+echo "Plug: session preflight passed; SDDM will launch the upstream Gamescope session."

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Recover a failed first-boot chain to a text console rather than a broken display loop.
+set -u
+failed_unit="${MONITOR_UNIT:-${1:-unknown}}"
+
+install -d -m 0755 /var/lib/plug
+printf 'failed-unit=%s\nfailed-at=%s\n' "$failed_unit" "$(date -Is)" > /var/lib/plug/oobe-fallback-done
+chmod 0644 /var/lib/plug/oobe-fallback-done
+systemctl stop display-manager.service >/dev/null 2>&1 || true
+systemctl start getty@tty1.service >/dev/null 2>&1 || true
+if [[ -w /dev/tty1 ]]; then
+    printf '\nPlug startup could not prepare Gaming Mode. A text console is available on tty1.\n' > /dev/tty1
+    printf 'See system logs with: journalctl -b -p err\n\n' > /dev/tty1
+fi
+logger -t plug-oobe-fallback "Startup failed at ${failed_unit}; switched to tty1"
+exit 0

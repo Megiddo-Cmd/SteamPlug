@@ -1,0 +1,21 @@
+[Unit]
+Description=Create the Plug local PC account
+Requires=plug-grow-home.service
+After=plug-grow-home.service
+Before=plug-hw-prep.service
+Wants=plug-hw-prep.service
+OnFailure=plug-oobe-fallback.service
+ConditionPathExists=!/var/lib/plug/user-init-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/plug-user-init
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+TimeoutStartSec=infinity
+RemainAfterExit=yes

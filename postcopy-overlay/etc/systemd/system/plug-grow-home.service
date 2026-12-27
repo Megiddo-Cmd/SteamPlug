@@ -1,0 +1,17 @@
+[Unit]
+Description=Grow Plug /home on the booted system disk
+Requires=home.mount
+After=local-fs.target home.mount
+Before=plug-user-init.service
+Wants=plug-user-init.service
+OnFailure=plug-oobe-fallback.service
+ConditionPathExists=!/var/lib/plug/grow-home-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/plug-grow-home
+RemainAfterExit=yes
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

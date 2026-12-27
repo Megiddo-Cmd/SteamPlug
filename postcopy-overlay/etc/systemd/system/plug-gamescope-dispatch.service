@@ -1,0 +1,12 @@
+[Unit]
+Description=Arm the Plug Gamescope session preflight for the local user
+Requires=plug-oobe-guard.service
+After=plug-oobe-guard.service
+Before=display-manager.service
+OnFailure=plug-oobe-fallback.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/plug-gamescope-dispatch
+RemainAfterExit=yes
+TimeoutStartSec=45s

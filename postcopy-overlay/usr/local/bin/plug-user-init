@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# One-time local PC account setup. Steam credentials are never requested here.
+set -euo pipefail
+
+MARKER=/var/lib/plug/user-init-done
+[[ -e "$MARKER" ]] && exit 0
+[[ $EUID -eq 0 ]] || { echo "Plug: user-init must run as root." >&2; exit 1; }
+
+exec </dev/tty1 >/dev/tty1 2>&1
+umask 077
+created_user=""
+cleanup() {
+    status=$?
+    if (( status != 0 )) && [[ -n "$created_user" ]]; then
+        userdel --remove "$created_user" >/dev/null 2>&1 || true
+    fi
+}
+trap cleanup EXIT
+
+clear || true
+printf '\nPlug local account setup\n'
+printf '%s\n' 'Choose the local PC account. Steam sign-in happens later in Steam.'
+printf '%s\n\n' 'This setup never asks for or stores a Steam password.'
+
+while true; do
+    read -r -p 'Choose a username: ' username
+    if [[ ! "$username" =~ ^[a-z_][a-z0-9_-]{0,30}$ || "$username" == "root" ]]; then
+        printf '%s\n' 'Use 1-31 lowercase letters, digits, _ or -, starting with a letter or _.'
+        continue
+    fi
+    if getent passwd "$username" >/dev/null; then
+        printf '%s\n' 'That username already exists. Choose another.'
+        continue
+    fi
+    break
+done
+
+while true; do
+    read -r -s -p 'Choose a local password (10+ characters): ' password
+    printf '\n'
+    read -r -s -p 'Repeat local password: ' password_again
+    printf '\n'
+    if (( ${#password} < 10 )) || [[ "$password" == *:* ]]; then
+        printf '%s\n' 'The local password must be at least 10 characters and cannot contain a colon.'
+        continue
+    fi
+    if [[ "$password" != "$password_again" ]]; then
+        printf '%s\n' 'Passwords do not match.'
+        continue
+    fi
+    break
+done
+
+useradd --create-home --shell /bin/bash "$username"
+created_user="$username"
+if ! printf '%s:%s\n' "$username" "$password" | chpasswd; then
+    unset password password_again
+    echo 'Plug: could not set the local password.' >&2
+    exit 1
+fi
+unset password password_again
+
+extra_groups=(wheel)
+for group in audio video input render storage; do
+    if getent group "$group" >/dev/null; then
+        extra_groups+=("$group")
+    fi
+done
+group_list=$(IFS=,; printf '%s' "${extra_groups[*]}")
+usermod --append --groups "$group_list" "$username"
+passwd --lock root
+
+install -d -m 0755 "$(dirname "$MARKER")"
+printf 'username=%s\n' "$username" > "$MARKER"
+chmod 0600 "$MARKER"
+created_user=""
+trap - EXIT
+printf '\nLocal user setup completed. The next step prepares the graphics session.\n'

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Prepare SDDM to launch HoloISO's upstream Gamescope session; never handle Steam credentials.
+set -euo pipefail
+
+MARKER=/var/lib/plug/oobe-guard-done
+[[ -e "$MARKER" ]] && exit 0
+[[ $EUID -eq 0 ]] || { echo "Plug: oobe-guard must run as root." >&2; exit 1; }
+[[ -e /var/lib/plug/hw-prep-done ]] || { echo "Plug: graphics preflight has not completed." >&2; exit 1; }
+user_marker=/var/lib/plug/user-init-done
+[[ -r "$user_marker" ]] || { echo "Plug: local user setup is incomplete." >&2; exit 1; }
+username=$(sed -n 's/^username=//p' "$user_marker")
+[[ "$username" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "Plug: invalid local username marker." >&2; exit 1; }
+getent passwd "$username" >/dev/null || { echo "Plug: local user is missing." >&2; exit 1; }
+
+session_file=/usr/share/wayland-sessions/gamescope-wayland.desktop
+[[ -r "$session_file" ]] || { echo "Plug: Gamescope session desktop file is missing." >&2; exit 1; }
+install -d -m 0755 /etc/sddm.conf.d
+config_tmp=$(mktemp /etc/sddm.conf.d/.plug-autologin.XXXXXX)
+trap 'rm -f "$config_tmp"' EXIT
+cat > "$config_tmp" <<EOF
+[General]
+DisplayServer=wayland
+
+[Autologin]
+User=${username}
+Session=gamescope-wayland.desktop
+Relogin=false
+
+[X11]
+DisplayStopCommand=/usr/bin/gamescope-wayland-teardown-workaround
+EOF
+chmod 0644 "$config_tmp"
+mv -f "$config_tmp" /etc/sddm.conf.d/plug-autologin.conf
+trap - EXIT
+
+install -d -m 0755 "$(dirname "$MARKER")"
+if [[ -e /var/lib/plug/oobe-done ]]; then
+    printf 'state=complete\n' > "$MARKER"
+else
+    # SDDM launches the upstream Gamescope session; Steam itself presents its setup/sign-in UI.
+    printf 'state=pending; steam-credentials=not-managed\n' > "$MARKER"
+    echo "Plug: initial Steam setup will be shown by the upstream Gamescope session."
+fi
+chmod 0644 "$MARKER"

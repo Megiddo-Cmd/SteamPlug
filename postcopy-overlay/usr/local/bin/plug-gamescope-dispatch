@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Arm the per-user preflight unit; SDDM remains the owner of the real session process.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Plug: gamescope dispatcher must run as root." >&2; exit 1; }
+user_marker=/var/lib/plug/user-init-done
+[[ -r "$user_marker" ]] || { echo "Plug: local user marker is missing." >&2; exit 1; }
+username=$(sed -n 's/^username=//p' "$user_marker")
+[[ "$username" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "Plug: invalid local username marker." >&2; exit 1; }
+systemctl start "gamescope-session@${username}.service"

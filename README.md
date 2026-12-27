@@ -1,1 +1,69 @@
 # SteamPlug
+
+SteamPlug is the development project for **Plug**, a community derivative built from HoloISO Reborn. It is not Valve's official SteamOS and is not endorsed by Valve.
+
+The target deliverable is a preinstalled, UEFI-bootable raw disk image (`.img` or `.img.zst`). Flashing it makes the USB drive itself the Plug system drive; it is not a live installer and does not install to another disk.
+
+## Current status
+
+This repository contains early image tooling, a first-boot pipeline, a HoloISO Reborn branding patch, and static CI checks. No Plug disk image has been built. USB boot, cross-PC portability, game installation, and hardware compatibility have not been tested.
+
+The CI workflow checks source syntax, service integration, and the pinned upstream patch. It does not run the privileged HoloISO rootfs build or produce a release image. The upstream package configuration currently contains repositories with signature verification disabled, so a real build is blocked pending a trusted package-signing configuration.
+
+## First-boot pipeline
+
+The systemd startup chain is ordered as follows:
+
+1. `plug-grow-home.service` verifies the mounted Plug root and `/home` are on the same disk, then grows only ext4 partition 4 and its filesystem. It records `/var/lib/plug/grow-home-done` after success.
+2. `plug-user-init.service` creates the local PC account on tty1 and writes `/var/lib/plug/user-init-done`. It does not ask for, read, or save Steam credentials.
+3. `plug-hw-prep.service` waits for udev and checks the DRM device plus the upstream Gamescope and Steam launch prerequisites; it records `/var/lib/plug/hw-prep-done`.
+4. `plug-oobe-guard.service` prepares SDDM autologin to the upstream `gamescope-wayland.desktop` session and records `/var/lib/plug/oobe-guard-done`. When `/var/lib/plug/oobe-done` is absent, the normal Steam/Gamescope first-run and sign-in UI is expected to appear.
+5. `plug-gamescope-dispatch.service` starts `gamescope-session@<username>.service`. That template is a preflight/arming unit only; SDDM starts the actual upstream Gamescope session, avoiding a duplicate session process. A successful preflight records `/var/lib/plug/gamescope-session-done`.
+
+Each stage has an `OnFailure` route to `plug-oobe-fallback.service`, which stops the display manager and starts `getty@tty1.service`. The display-manager unit itself also has a failure route. This covers startup/preflight failures; it cannot guarantee recovery from every failure inside the Steam or Gamescope process after SDDM has launched it.
+
+After completing Steam's first-run setup, the user may mark OOBE complete from a terminal with `sudo plug-oobe-finish`. This records only a local completion marker and timestamp; the command does not inspect Steam files or credentials. Steam sign-in remains inside Steam.
+
+Markers live under `/var/lib/plug/`: `grow-home-done`, `user-init-done`, `hw-prep-done`, `oobe-guard-done`, `gamescope-session-done`, `oobe-done`, and (on failure) `oobe-fallback-done`.
+
+## Planned disk layout
+
+| Partition | Format and size | Mount | Purpose |
+|---|---|---|---|
+| EFI | FAT32, 512 MiB | `/boot/efi` | UEFI boot |
+| System | Btrfs, 18 GiB | `/` | Preinstalled OS snapshot |
+| Variable data | ext4, 2 GiB | `/var` | Persistent system state and first-boot markers |
+| User data | ext4, remaining capacity | `/home` | User files, Steam settings, games, Proton data |
+
+The `/home` grow step refuses to resize unless it can verify that the mounted Plug root and `/home` belong to the same parent disk and `/home` is partition 4. These behaviors are implemented but have not yet been tested on a booted image.
+
+## Repository contents
+
+- `tools/build-preinstalled-usb-image.sh` assembles a regular image file from a HoloISO Reborn Btrfs send stream. It refuses to write directly to block devices.
+- `tools/apply-plug-branding.py` applies Plug identity to active build presets.
+- `tools/apply-plug-overlay.sh` merges the Plug first-boot pipeline into a postcopy tree and removes obsolete prototype units.
+- `postcopy-overlay/` contains the first-boot scripts, systemd dependency chain, SDDM drop-in, and failure fallback.
+- `patches/holoiso-reborn/plug-branding.patch` contains the changes to upstream presets. The patch is pinned to the commit in `upstream-base.txt`.
+- `docs/phase-0-feasibility.md` records the current architecture, constraints, and validation status.
+
+## Applying the preset patch
+
+The branding patch targets the exact HoloISO Reborn buildroot commit recorded in `patches/holoiso-reborn/upstream-base.txt`:
+
+```bash
+git clone https://github.com/HoloISO-Reborn/buildroot.git ../holoiso-reborn-buildroot
+git -C ../holoiso-reborn-buildroot checkout --detach "$(cat patches/holoiso-reborn/upstream-base.txt)"
+git -C ../holoiso-reborn-buildroot apply "$PWD/patches/holoiso-reborn/plug-branding.patch"
+```
+
+Apply the overlay to the matching local postcopy tree before building the system payload:
+
+```bash
+./tools/apply-plug-overlay.sh --postcopy ../holoiso-reborn-buildroot/postcopy_beta
+```
+
+The upstream build script requires root and deletes image files in its selected work directory. Use a disposable build directory only after the package-signature configuration has been fixed and reviewed.
+
+## Licensing and product identity
+
+The upstream buildroot license notice is included at `licenses/HoloISO-Reborn-buildroot-MIT.txt`. This repository does not declare a project-wide license for Plug-specific files. Valve Steam Client and SteamOS terms are separate; this project does not claim permission to redistribute Valve software. Do not describe Plug as an official SteamOS release.

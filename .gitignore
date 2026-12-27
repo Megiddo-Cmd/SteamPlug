@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.img
+*.img.zst
+*.sha256
+buildwork/

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Expand only Plug's last /home partition on the disk that actually booted /.
+set -euo pipefail
+
+MARKER=/var/lib/plug/grow-home-done
+[[ -e "$MARKER" ]] && exit 0
+[[ $EUID -eq 0 ]] || { echo "Plug: grow-home must run as root." >&2; exit 1; }
+
+HOME_LINK=/dev/disk/by-label/holo_home
+ROOT_LINK=/dev/disk/by-label/holo_root
+for link in "$HOME_LINK" "$ROOT_LINK"; do
+    [[ -e "$link" ]] || { echo "Plug: required filesystem label is missing: $link" >&2; exit 1; }
+done
+
+home_partition=$(readlink -f "$HOME_LINK")
+root_partition=$(readlink -f "$ROOT_LINK")
+[[ -b "$home_partition" && -b "$root_partition" ]] || {
+    echo "Plug: root/home labels must resolve to block devices." >&2
+    exit 1
+}
+
+home_maj_min=$(lsblk -dnro MAJ:MIN "$home_partition" | tr -d '[:space:]')
+root_maj_min=$(lsblk -dnro MAJ:MIN "$root_partition" | tr -d '[:space:]')
+mounted_root_maj_min=$(findmnt -nro MAJ:MIN --target / | tr -d '[:space:]')
+mounted_home_maj_min=$(findmnt -nro MAJ:MIN --target /home | tr -d '[:space:]')
+if [[ "$home_maj_min" != "$mounted_home_maj_min" || "$root_maj_min" != "$mounted_root_maj_min" ]]; then
+    echo "Plug: filesystem labels do not identify the mounted Plug root and /home; refusing to resize." >&2
+    exit 1
+fi
+
+partition_number=$(lsblk -dnro PARTN "$home_partition" | tr -d '[:space:]')
+home_parent=$(lsblk -dnro PKNAME "$home_partition" | tr -d '[:space:]')
+root_parent=$(lsblk -dnro PKNAME "$root_partition" | tr -d '[:space:]')
+home_fstype=$(lsblk -dnro FSTYPE "$home_partition" | tr -d '[:space:]')
+if [[ "$partition_number" != "4" || -z "$home_parent" || "$home_parent" != "$root_parent" || "$home_fstype" != "ext4" ]]; then
+    echo "Plug: /home must be ext4 partition 4 on the same disk as this Plug root; refusing to resize." >&2
+    exit 1
+fi
+parent_disk="/dev/${home_parent}"
+[[ -b "$parent_disk" ]] || { echo "Plug: parent disk is not a block device." >&2; exit 1; }
+
+# The raw image places partition 4 last, starting at 20,993 MiB. Extend only
+# that partition on the current Plug disk, then grow its mounted ext4 filesystem.
+parted --script "$parent_disk" resizepart 4 100%
+partprobe "$parent_disk" || true
+if command -v partx >/dev/null 2>&1; then
+    partx --update --nr 4 "$parent_disk" || true
+fi
+udevadm settle
+
+disk_bytes=$(lsblk -b -dnro SIZE "$parent_disk" | tr -d '[:space:]')
+home_bytes=$(lsblk -b -dnro SIZE "$home_partition" | tr -d '[:space:]')
+expected_min=$((disk_bytes - 20993 * 1024 * 1024 - 2 * 1024 * 1024))
+if (( expected_min <= 0 || home_bytes < expected_min )); then
+    echo "Plug: kernel has not recognized the expanded /home partition; retrying next boot." >&2
+    exit 1
+fi
+
+resize2fs "$home_partition"
+install -d -m 0755 "$(dirname "$MARKER")"
+printf 'expanded=yes\n' > "$MARKER"
+chmod 0644 "$MARKER"
+echo "Plug: /home now uses the available capacity on the Plug system disk."

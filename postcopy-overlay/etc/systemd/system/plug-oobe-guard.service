@@ -1,0 +1,14 @@
+[Unit]
+Description=Guard Plug first-run setup and configure the upstream SDDM Gamescope session
+Requires=plug-hw-prep.service
+After=plug-hw-prep.service
+Before=plug-gamescope-dispatch.service display-manager.service
+Wants=plug-gamescope-dispatch.service
+OnFailure=plug-oobe-fallback.service
+ConditionPathExists=!/var/lib/plug/oobe-guard-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/plug-oobe-guard
+RemainAfterExit=yes
+TimeoutStartSec=1min

@@ -1,0 +1,14 @@
+[Unit]
+Description=Prepare and verify Plug graphics session prerequisites
+Requires=plug-user-init.service
+After=plug-user-init.service
+Before=plug-oobe-guard.service
+Wants=plug-oobe-guard.service
+OnFailure=plug-oobe-fallback.service
+ConditionPathExists=!/var/lib/plug/hw-prep-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/plug-hw-prep
+RemainAfterExit=yes
+TimeoutStartSec=1min

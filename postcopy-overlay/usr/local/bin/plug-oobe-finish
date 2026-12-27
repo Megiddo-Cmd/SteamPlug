@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Record only that the user has completed first-run setup; never inspect Steam data.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Usage: sudo plug-oobe-finish" >&2; exit 1; }
+[[ -r /var/lib/plug/user-init-done ]] || { echo "Plug: local account setup is incomplete." >&2; exit 1; }
+username=$(sed -n 's/^username=//p' /var/lib/plug/user-init-done)
+[[ "$username" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || { echo "Plug: invalid local username marker." >&2; exit 1; }
+getent passwd "$username" >/dev/null || { echo "Plug: local user is missing." >&2; exit 1; }
+install -d -m 0755 /var/lib/plug
+printf 'completed-by=%s\ncompleted-at=%s\n' "$username" "$(date -Is)" > /var/lib/plug/oobe-done
+chmod 0644 /var/lib/plug/oobe-done
+echo "Plug: initial setup marked complete. No Steam credentials or Steam files were read or stored."

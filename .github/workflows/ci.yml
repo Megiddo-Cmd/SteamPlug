@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Plug
+        uses: actions/checkout@v4
+
+      - name: Run smoke tests
+        run: bash tests/ci-smoke.sh
+
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes shellcheck
+
+      - name: Lint shell scripts
+        run: |
+          shellcheck -S error \
+            tools/apply-plug-overlay.sh \
+            tools/build-preinstalled-usb-image.sh \
+            tools/host-audit.sh \
+            tests/ci-smoke.sh \
+            tests/systemd-verify.sh \
+            postcopy-overlay/usr/local/bin/plug-grow-home \
+            postcopy-overlay/usr/local/bin/plug-user-init \
+            postcopy-overlay/usr/local/bin/plug-hw-prep \
+            postcopy-overlay/usr/local/bin/plug-oobe-guard \
+            postcopy-overlay/usr/local/bin/plug-gamescope-dispatch \
+            postcopy-overlay/usr/local/bin/plug-gamescope-session \
+            postcopy-overlay/usr/local/bin/plug-oobe-finish \
+            postcopy-overlay/usr/local/bin/plug-oobe-fallback
+
+      - name: Verify upstream branding patch
+        run: |
+          upstream_sha="$(tr -d '\n' < patches/holoiso-reborn/upstream-base.txt)"
+          test -n "$upstream_sha"
+          git clone --no-checkout https://github.com/HoloISO-Reborn/buildroot.git "$RUNNER_TEMP/holoiso-buildroot"
+          git -C "$RUNNER_TEMP/holoiso-buildroot" fetch --depth=1 origin "$upstream_sha"
+          git -C "$RUNNER_TEMP/holoiso-buildroot" checkout --detach FETCH_HEAD
+          git -C "$RUNNER_TEMP/holoiso-buildroot" apply --check "$GITHUB_WORKSPACE/patches/holoiso-reborn/plug-branding.patch"
